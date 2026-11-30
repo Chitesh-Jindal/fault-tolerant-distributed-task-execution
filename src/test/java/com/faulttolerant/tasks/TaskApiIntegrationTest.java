@@ -34,7 +34,7 @@ class TaskApiIntegrationTest {
         String response = mockMvc.perform(multipart("/api/tasks").file(file))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.taskId").isNotEmpty())
-                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.status").value("QUEUED"))
                 .andExpect(jsonPath("$.inputFile").value("sample-video.mp4"))
                 .andReturn().getResponse().getContentAsString();
 
