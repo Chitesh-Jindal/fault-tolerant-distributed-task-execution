@@ -10,6 +10,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 - Durable task metadata stored in PostgreSQL using JDBC.
 - Worker registration and heartbeat endpoints.
 - Workers pull queued tasks; task assignment is committed transactionally in PostgreSQL.
+- A standalone Java worker uses FFmpeg to transcode assigned videos and reports task success or failure.
 - Automated API-to-PostgreSQL integration tests in GitHub Actions.
 
 ## Technology
@@ -84,8 +85,20 @@ A successful request returns HTTP `201 Created` with the task UUID, initial stat
 - `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
 - `GET /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
 - `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
+- `POST /api/workers/{workerId}/tasks/{taskId}/fail` records processing failure and returns the worker to `IDLE`.
 
 Task claiming uses a PostgreSQL transaction and row locks with `SKIP LOCKED`, so concurrent workers do not claim the same task. A successful claim changes the task to `RUNNING` and the worker to `BUSY`. Completion verifies that the task is running on the reporting worker, then updates task and worker states in one transaction.
+
+## Run a worker
+
+Install FFmpeg and make sure `ffmpeg` is available on the system PATH. Start the coordinator first, then start a worker in a separate terminal:
+
+```bash
+mvn -q dependency:copy-dependencies package
+java -cp "target/classes:target/dependency/*" com.faulttolerant.tasks.WorkerMain
+```
+
+Set `COORDINATOR_URL` to point to the coordinator when it is not running on localhost. Optional environment variables are `WORKER_NAME` and `FFMPEG_PATH`. The worker registers, sends heartbeats, polls for tasks, writes `processed.mp4` in the task workspace, and reports completion or failure.
 
 ## Automated verification
 
