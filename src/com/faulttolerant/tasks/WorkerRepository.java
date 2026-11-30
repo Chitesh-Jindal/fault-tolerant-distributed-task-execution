@@ -8,6 +8,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.io.IOException;
 
 @Repository
 public class WorkerRepository {
@@ -142,6 +146,47 @@ public class WorkerRepository {
     }
 
     public record TaskFiles(java.nio.file.Path inputPath, java.nio.file.Path outputDirectory) {}
+
+    public void publishOutput(UUID workerId, UUID taskId, Path temporaryOutput) throws SQLException, IOException {
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String sql = """
+                        SELECT output_directory
+                        FROM task
+                        WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
+                        FOR UPDATE
+                        """;
+                Path output;
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setObject(1, taskId);
+                    statement.setObject(2, workerId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            throw new IllegalArgumentException("Task is no longer assigned to this worker.");
+                        }
+                        Path outputDirectory = Path.of(result.getString("output_directory")).toAbsolutePath().normalize();
+                        Path tempPath = temporaryOutput.toAbsolutePath().normalize();
+                        if (!outputDirectory.equals(tempPath.getParent())) {
+                            throw new IllegalArgumentException("Temporary output is outside the task workspace.");
+                        }
+                        output = outputDirectory.resolve("processed.mp4");
+                    }
+                }
+
+                try {
+                    Files.move(temporaryOutput, output,
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                    Files.move(temporaryOutput, output, StandardCopyOption.REPLACE_EXISTING);
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException | IOException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
 
     public void completeTask(UUID workerId, UUID taskId) throws SQLException {
         try (Connection connection = DatabaseConnection.getConnection()) {

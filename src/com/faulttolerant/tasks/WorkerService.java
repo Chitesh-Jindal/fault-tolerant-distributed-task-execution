@@ -32,6 +32,11 @@ public class WorkerService {
         return workerRepository.getAssignedTaskFiles(workerId, taskId);
     }
 
+    public void publishOutput(UUID workerId, UUID taskId, java.nio.file.Path temporaryOutput)
+            throws SQLException, java.io.IOException {
+        workerRepository.publishOutput(workerId, taskId, temporaryOutput);
+    }
+
     public void completeTask(UUID workerId, UUID taskId) throws SQLException {
         workerRepository.completeTask(workerId, taskId);
     }

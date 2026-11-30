@@ -80,18 +80,13 @@ public class WorkerController {
                 if (!Files.isRegularFile(temporaryOutput) || Files.size(temporaryOutput) == 0) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded output is empty.");
                 }
-                try {
-                    Files.move(temporaryOutput, output,
-                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-                    Files.move(temporaryOutput, output, StandardCopyOption.REPLACE_EXISTING);
-                }
+                workerService.publishOutput(workerId, taskId, temporaryOutput);
             } finally {
                 Files.deleteIfExists(temporaryOutput);
             }
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, exception.getMessage());
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
         } catch (IOException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Output upload failed.");
         } catch (SQLException exception) {

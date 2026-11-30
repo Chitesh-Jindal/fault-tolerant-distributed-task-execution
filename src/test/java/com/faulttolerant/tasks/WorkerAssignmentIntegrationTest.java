@@ -25,6 +25,64 @@ class WorkerAssignmentIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
+
+    @Test
+    void staleWorkerCannotPublishOutputAfterTaskIsRequeued() throws Exception {
+        UUID workerId = UUID.randomUUID();
+        mockMvc.perform(post("/api/workers/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workerId":"%s","workerName":"stale-worker"}
+                                """.formatted(workerId)))
+                .andExpect(status().isCreated());
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "stale-worker.mp4", "video/mp4", "input".getBytes());
+        String response = mockMvc.perform(multipart("/api/tasks").file(file))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID taskId = UUID.fromString(new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(response).get("taskId").asText());
+
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
+                .andExpect(status().isOk());
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE task SET status = 'QUEUED', assigned_worker_id = NULL WHERE task_id = ?")) {
+            statement.setObject(1, taskId);
+            statement.executeUpdate();
+        }
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                        "/api/workers/{workerId}/tasks/{taskId}/output", workerId, taskId)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .content("stale output".getBytes()))
+                .andExpect(status().isConflict());
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT output_directory FROM task WHERE task_id = ?")) {
+            statement.setObject(1, taskId);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(false, java.nio.file.Files.exists(
+                        java.nio.file.Path.of(result.getString("output_directory")).resolve("processed.mp4")));
+            }
+        } finally {
+            try (Connection connection = DatabaseConnection.getConnection()) {
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM task WHERE task_id = ?")) {
+                    statement.setObject(1, taskId);
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM worker WHERE worker_id = ?")) {
+                    statement.setObject(1, workerId);
+                    statement.executeUpdate();
+                }
+            }
+        }
+    }
+
     @Test
     void registeredWorkerClaimsQueuedTaskExactlyOnce() throws Exception {
         UUID workerId = UUID.randomUUID();
