@@ -27,4 +27,8 @@ public class WorkerService {
     public WorkerRepository.AssignedTask getNextTask(UUID workerId) throws SQLException {
         return workerRepository.claimNextTask(workerId);
     }
+
+    public void completeTask(UUID workerId, UUID taskId) throws SQLException {
+        workerRepository.completeTask(workerId, taskId);
+    }
 }
