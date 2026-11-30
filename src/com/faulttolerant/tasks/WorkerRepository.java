@@ -160,6 +160,29 @@ public class WorkerRepository {
                     }
                 }
 
+                String outputSql = """
+                        SELECT output_directory
+                        FROM task
+                        WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(outputSql)) {
+                    statement.setObject(1, taskId);
+                    statement.setObject(2, workerId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            throw new IllegalArgumentException("Task is not running on this worker.");
+                        }
+                        java.nio.file.Path output = java.nio.file.Path.of(
+                                result.getString("output_directory")).resolve("processed.mp4");
+                        if (!java.nio.file.Files.isRegularFile(output) || !java.nio.file.Files.isReadable(output)
+                                || java.nio.file.Files.size(output) == 0) {
+                            throw new IllegalArgumentException("Processed output is missing or empty.");
+                        }
+                    } catch (java.io.IOException exception) {
+                        throw new IllegalArgumentException("Processed output could not be verified.", exception);
+                    }
+                }
+
                 String taskSql = """
                         UPDATE task
                         SET status = 'COMPLETED', updated_at = CURRENT_TIMESTAMP

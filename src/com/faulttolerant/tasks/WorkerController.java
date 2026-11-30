@@ -74,10 +74,20 @@ public class WorkerController {
             Path outputDirectory = workerService.getAssignedTaskFiles(workerId, taskId).outputDirectory();
             Files.createDirectories(outputDirectory);
             Path output = outputDirectory.resolve("processed.mp4");
-            Files.copy(request.getInputStream(), output, StandardCopyOption.REPLACE_EXISTING);
-            if (!Files.isRegularFile(output) || Files.size(output) == 0) {
-                Files.deleteIfExists(output);
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded output is empty.");
+            Path temporaryOutput = outputDirectory.resolve("processed.mp4.uploading-" + UUID.randomUUID());
+            try {
+                Files.copy(request.getInputStream(), temporaryOutput);
+                if (!Files.isRegularFile(temporaryOutput) || Files.size(temporaryOutput) == 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded output is empty.");
+                }
+                try {
+                    Files.move(temporaryOutput, output,
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                    Files.move(temporaryOutput, output, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporaryOutput);
             }
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException exception) {

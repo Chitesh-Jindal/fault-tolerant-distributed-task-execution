@@ -59,6 +59,9 @@ class WorkerAssignmentIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().bytes("test media".getBytes()));
 
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/{taskId}/complete", workerId, taskId))
+                .andExpect(status().isConflict());
+
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
                         "/api/workers/{workerId}/tasks/{taskId}/output", workerId, taskId)
                         .contentType(MediaType.APPLICATION_OCTET_STREAM)
