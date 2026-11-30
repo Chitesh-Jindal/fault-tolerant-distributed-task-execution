@@ -37,6 +37,7 @@ A Java project that explores how a coordinator can distribute tasks across worke
 │   ├── TaskRepository.java
 │   ├── TaskStatus.java
 │   └── TaskSubmissionService.java
+├── src/test/java/com/faulttolerant/tasks/TaskRepositoryIntegrationTest.java
 ├── test-files/sample.txt
 ├── .env.example
 ├── .gitignore
@@ -51,7 +52,7 @@ Requirements: JDK 17+ and Maven.
 mvn clean verify
 ```
 
-GitHub Actions runs the same Maven verification on pushes and pull requests to `main`.
+GitHub Actions starts a temporary PostgreSQL 16 service, applies the schema, and runs the Maven build plus a JDBC integration test on pushes and pull requests to `main`.
 
 ## Database setup
 
@@ -96,7 +97,7 @@ ORDER BY created_at DESC
 LIMIT 5;
 ```
 
-A successful submission should appear with status `ACCEPTED`.
+A successful submission should appear with status `ACCEPTED`. The automated integration test also inserts a row, reads it back, checks the stored fields, and deletes the test row.
 
 ## Fault-tolerance evaluation
 
