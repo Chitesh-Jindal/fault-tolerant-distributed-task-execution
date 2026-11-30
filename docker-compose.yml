@@ -42,6 +42,7 @@ services:
     environment:
       COORDINATOR_URL: http://coordinator:8080
       FFMPEG_PATH: ffmpeg
+      FFMPEG_PRESET: ${FFMPEG_PRESET:-veryfast}
     depends_on:
       - coordinator
     restart: unless-stopped
