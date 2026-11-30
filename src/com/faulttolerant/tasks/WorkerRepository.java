@@ -204,5 +204,58 @@ public class WorkerRepository {
         }
     }
 
+    public int recoverStaleWorkers(int timeoutSeconds) throws SQLException {
+        if (timeoutSeconds <= 0) {
+            throw new IllegalArgumentException("Heartbeat timeout must be positive.");
+        }
+
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                java.util.List<UUID> staleWorkers = new java.util.ArrayList<>();
+                String selectSql = """
+                        SELECT worker_id
+                        FROM worker
+                        WHERE status IN ('IDLE', 'BUSY')
+                          AND last_heartbeat < CURRENT_TIMESTAMP - (? * INTERVAL '1 second')
+                        FOR UPDATE SKIP LOCKED
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(selectSql)) {
+                    statement.setInt(1, timeoutSeconds);
+                    try (ResultSet result = statement.executeQuery()) {
+                        while (result.next()) {
+                            staleWorkers.add(result.getObject("worker_id", UUID.class));
+                        }
+                    }
+                }
+
+                for (UUID workerId : staleWorkers) {
+                    String requeueSql = """
+                            UPDATE task
+                            SET status = 'QUEUED', assigned_worker_id = NULL,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE status = 'RUNNING' AND assigned_worker_id = ?
+                            """;
+                    try (PreparedStatement statement = connection.prepareStatement(requeueSql)) {
+                        statement.setObject(1, workerId);
+                        statement.executeUpdate();
+                    }
+
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "UPDATE worker SET status = 'OFFLINE' WHERE worker_id = ?")) {
+                        statement.setObject(1, workerId);
+                        statement.executeUpdate();
+                    }
+                }
+
+                connection.commit();
+                return staleWorkers.size();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
     public record AssignedTask(UUID taskId, String inputPath, String outputDirectory) {}
 }
