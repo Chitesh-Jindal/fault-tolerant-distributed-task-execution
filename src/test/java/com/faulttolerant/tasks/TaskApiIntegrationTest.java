@@ -42,12 +42,13 @@ class TaskApiIntegrationTest {
                 "(?s).*\\\"taskId\\\":\\\"([^\\\"]+)\\\".*", "$1");
         assertTrue(taskId.matches("[0-9a-fA-F-]{36}"));
 
-        String sql = "SELECT input_path, status FROM task WHERE task_id = ?";
+        String sql = "SELECT original_input_path, input_path, status FROM task WHERE task_id = ?";
         try (Connection connection = DatabaseConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setObject(1, UUID.fromString(taskId));
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next(), "Task must be stored in PostgreSQL");
+                assertEquals("sample-video.mp4", result.getString("original_input_path"));
                 assertEquals("ACCEPTED", result.getString("status"));
                 assertTrue(result.getString("input_path").endsWith("sample-video.mp4"));
             }
