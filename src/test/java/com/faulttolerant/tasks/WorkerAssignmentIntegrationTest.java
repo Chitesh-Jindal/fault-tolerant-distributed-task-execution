@@ -58,13 +58,16 @@ class WorkerAssignmentIntegrationTest {
         mockMvc.perform(get("/api/workers/{workerId}/tasks/next", workerId))
                 .andExpect(status().isNoContent());
 
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/{taskId}/complete", workerId, taskId))
+                .andExpect(status().isNoContent());
+
         try (Connection connection = DatabaseConnection.getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(
                     "SELECT status, assigned_worker_id FROM task WHERE task_id = ?")) {
                 statement.setObject(1, taskId);
                 try (ResultSet result = statement.executeQuery()) {
                     assertTrue(result.next());
-                    assertEquals("RUNNING", result.getString("status"));
+                    assertEquals("COMPLETED", result.getString("status"));
                     assertEquals(workerId, result.getObject("assigned_worker_id", UUID.class));
                 }
             }
@@ -73,7 +76,7 @@ class WorkerAssignmentIntegrationTest {
                 statement.setObject(1, workerId);
                 try (ResultSet result = statement.executeQuery()) {
                     assertTrue(result.next());
-                    assertEquals("BUSY", result.getString("status"));
+                    assertEquals("IDLE", result.getString("status"));
                 }
             }
         } finally {
