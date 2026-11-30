@@ -83,8 +83,9 @@ A successful request returns HTTP `201 Created` with the task UUID, initial stat
 - `POST /api/workers/register` with JSON `{"workerId":"<uuid>","workerName":"worker-1"}` registers an idle worker.
 - `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
 - `GET /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
+- `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
 
-Task claiming uses a PostgreSQL transaction and row locks with `SKIP LOCKED`, so concurrent workers do not claim the same task. A successful claim changes the task to `RUNNING` and the worker to `BUSY`.
+Task claiming uses a PostgreSQL transaction and row locks with `SKIP LOCKED`, so concurrent workers do not claim the same task. A successful claim changes the task to `RUNNING` and the worker to `BUSY`. Completion verifies that the task is running on the reporting worker, then updates task and worker states in one transaction.
 
 ## Automated verification
 
