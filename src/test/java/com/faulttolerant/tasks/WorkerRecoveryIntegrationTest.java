@@ -1,5 +1,6 @@
 package com.faulttolerant.tasks;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -117,8 +118,7 @@ class WorkerRecoveryIntegrationTest {
         String submission = mockMvc.perform(multipart("/api/tasks").file(file))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        UUID taskId = UUID.fromString(submission.replaceAll(
-                "(?s).*\\\\\\\"taskId\\\\\\\":\\\\\\\"([^\\\\\\\"]+)\\\\\\\".*", "$1"));
+        UUID taskId = UUID.fromString(new ObjectMapper().readTree(submission).get("taskId").asText());
 
         try (Connection connection = DatabaseConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(
