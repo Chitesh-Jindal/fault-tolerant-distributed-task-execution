@@ -12,6 +12,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -174,4 +178,122 @@ class WorkerAssignmentIntegrationTest {
             }
         }
     }
+
+    @Test
+    void twoWorkersClaimDifferentTasksConcurrently() throws Exception {
+        UUID firstWorkerId = UUID.randomUUID();
+        UUID secondWorkerId = UUID.randomUUID();
+        UUID firstTaskId = null;
+        UUID secondTaskId = null;
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            for (var worker : java.util.List.of(
+                    new Object[]{firstWorkerId, "concurrent-worker-1"},
+                    new Object[]{secondWorkerId, "concurrent-worker-2"})) {
+                String body = """
+                        {"workerId":"%s","workerName":"%s"}
+                        """.formatted(worker[0], worker[1]);
+                mockMvc.perform(post("/api/workers/register")
+                                .contentType(MediaType.APPLICATION_JSON).content(body))
+                        .andExpect(status().isCreated());
+            }
+
+            MockMultipartFile firstFile = new MockMultipartFile(
+                    "file", "concurrent-task-1.mp4", "video/mp4", "first input".getBytes());
+            String firstSubmission = mockMvc.perform(multipart("/api/tasks").file(firstFile))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            firstTaskId = UUID.fromString(new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(firstSubmission).get("taskId").asText());
+
+            MockMultipartFile secondFile = new MockMultipartFile(
+                    "file", "concurrent-task-2.mp4", "video/mp4", "second input".getBytes());
+            String secondSubmission = mockMvc.perform(multipart("/api/tasks").file(secondFile))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            secondTaskId = UUID.fromString(new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(secondSubmission).get("taskId").asText());
+
+            CountDownLatch start = new CountDownLatch(1);
+            UUID taskClaimedByFirstWorker = firstTaskId;
+            UUID taskClaimedBySecondWorker = secondTaskId;
+
+            Future<String> firstClaim = executor.submit(() -> {
+                start.await();
+                var response = mockMvc.perform(post(
+                                "/api/workers/{workerId}/tasks/next", firstWorkerId))
+                        .andReturn().getResponse();
+                if (response.getStatus() != 200) {
+                    throw new AssertionError("First worker expected HTTP 200 but received "
+                            + response.getStatus());
+                }
+                return new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(response.getContentAsString()).get("taskId").asText();
+            });
+
+            Future<String> secondClaim = executor.submit(() -> {
+                start.await();
+                var response = mockMvc.perform(post(
+                                "/api/workers/{workerId}/tasks/next", secondWorkerId))
+                        .andReturn().getResponse();
+                if (response.getStatus() != 200) {
+                    throw new AssertionError("Second worker expected HTTP 200 but received "
+                            + response.getStatus());
+                }
+                return new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(response.getContentAsString()).get("taskId").asText();
+            });
+
+            start.countDown();
+            String firstClaimedId = firstClaim.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            String secondClaimedId = secondClaim.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+            assertTrue(!firstClaimedId.equals(secondClaimedId),
+                    "Concurrent workers must not receive the same task");
+
+            try (Connection connection = DatabaseConnection.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT status, assigned_worker_id FROM task WHERE task_id = ?")) {
+                statement.setObject(1, UUID.fromString(firstClaimedId));
+                try (ResultSet result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertEquals("RUNNING", result.getString("status"));
+                    assertEquals(firstWorkerId, result.getObject("assigned_worker_id", UUID.class));
+                }
+
+                statement.setObject(1, UUID.fromString(secondClaimedId));
+                try (ResultSet result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertEquals("RUNNING", result.getString("status"));
+                    assertEquals(secondWorkerId, result.getObject("assigned_worker_id", UUID.class));
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+            try (Connection connection = DatabaseConnection.getConnection()) {
+                if (firstTaskId != null) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "DELETE FROM task WHERE task_id = ?")) {
+                        statement.setObject(1, firstTaskId);
+                        statement.executeUpdate();
+                    }
+                }
+                if (secondTaskId != null) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "DELETE FROM task WHERE task_id = ?")) {
+                        statement.setObject(1, secondTaskId);
+                        statement.executeUpdate();
+                    }
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM worker WHERE worker_id IN (?, ?)")) {
+                    statement.setObject(1, firstWorkerId);
+                    statement.setObject(2, secondWorkerId);
+                    statement.executeUpdate();
+                }
+            }
+        }
+    }
+
 }
