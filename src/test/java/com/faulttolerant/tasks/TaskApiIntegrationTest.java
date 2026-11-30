@@ -26,6 +26,26 @@ class TaskApiIntegrationTest {
     private MockMvc mockMvc;
 
     @Test
+    void acceptsVideoLargerThanDefaultMultipartLimit() throws Exception {
+        byte[] payload = new byte[2 * 1024 * 1024];
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "large-video.mp4", "video/mp4", payload);
+
+        String response = mockMvc.perform(multipart("/api/tasks").file(file))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString();
+        UUID taskId = UUID.fromString(new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(response).get("taskId").asText());
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement("DELETE FROM task WHERE task_id = ?")) {
+            statement.setObject(1, taskId);
+            statement.executeUpdate();
+        }
+    }
+
+    @Test
     void acceptsUploadedFileAndPersistsTask() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "sample-video.mp4", "video/mp4",
