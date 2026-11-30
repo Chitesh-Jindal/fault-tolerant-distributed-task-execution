@@ -1,0 +1,123 @@
+package com.faulttolerant.tasks;
+
+import org.springframework.stereotype.Repository;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.UUID;
+
+@Repository
+public class WorkerRepository {
+    public void register(UUID workerId, String workerName) throws SQLException {
+        String sql = """
+                INSERT INTO worker (worker_id, worker_name, status, last_heartbeat)
+                VALUES (?, ?, 'IDLE', CURRENT_TIMESTAMP)
+                ON CONFLICT (worker_id) DO UPDATE
+                SET worker_name = EXCLUDED.worker_name,
+                    status = 'IDLE',
+                    last_heartbeat = CURRENT_TIMESTAMP
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, workerId);
+            statement.setString(2, workerName);
+            statement.executeUpdate();
+        }
+    }
+
+    public void heartbeat(UUID workerId) throws SQLException {
+        String sql = """
+                UPDATE worker
+                SET last_heartbeat = CURRENT_TIMESTAMP
+                WHERE worker_id = ?
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, workerId);
+            if (statement.executeUpdate() != 1) {
+                throw new IllegalArgumentException("Worker is not registered.");
+            }
+        }
+    }
+
+    public AssignedTask claimNextTask(UUID workerId) throws SQLException {
+        String workerSql = "SELECT status FROM worker WHERE worker_id = ? FOR UPDATE";
+        String taskSql = """
+                SELECT task_id, input_path, output_directory
+                FROM task
+                WHERE status = 'QUEUED' AND assigned_worker_id IS NULL
+                ORDER BY created_at, task_id
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+                """;
+        String assignSql = """
+                UPDATE task
+                SET status = 'RUNNING', assigned_worker_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE task_id = ?
+                """;
+        String busySql = """
+                UPDATE worker
+                SET status = 'BUSY', last_heartbeat = CURRENT_TIMESTAMP
+                WHERE worker_id = ?
+                """;
+
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String workerStatus;
+                try (PreparedStatement statement = connection.prepareStatement(workerSql)) {
+                    statement.setObject(1, workerId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            throw new IllegalArgumentException("Worker is not registered.");
+                        }
+                        workerStatus = result.getString("status");
+                    }
+                }
+
+                if (!"IDLE".equals(workerStatus)) {
+                    connection.commit();
+                    return null;
+                }
+
+                AssignedTask task = null;
+                try (PreparedStatement statement = connection.prepareStatement(taskSql);
+                     ResultSet result = statement.executeQuery()) {
+                    if (result.next()) {
+                        task = new AssignedTask(
+                                result.getObject("task_id", UUID.class),
+                                result.getString("input_path"),
+                                result.getString("output_directory")
+                        );
+                    }
+                }
+
+                if (task == null) {
+                    connection.commit();
+                    return null;
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement(assignSql)) {
+                    statement.setObject(1, workerId);
+                    statement.setObject(2, task.taskId());
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement(busySql)) {
+                    statement.setObject(1, workerId);
+                    statement.executeUpdate();
+                }
+
+                connection.commit();
+                return task;
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
+    public record AssignedTask(UUID taskId, String inputPath, String outputDirectory) {}
+}
