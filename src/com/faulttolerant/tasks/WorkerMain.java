@@ -34,8 +34,7 @@ public class WorkerMain {
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
 
-        post(client, coordinatorUrl + "/api/workers/register",
-                JSON.writeValueAsString(Map.of("workerId", workerId, "workerName", workerName)));
+        registerWithRetry(client, coordinatorUrl, workerId, workerName);
 
         ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor();
         heartbeat.scheduleAtFixedRate(() -> {
@@ -48,7 +47,6 @@ public class WorkerMain {
 
         Runtime.getRuntime().addShutdownHook(new Thread(heartbeat::shutdownNow));
 
-        System.out.println("Worker registered: " + workerName + " (" + workerId + ")");
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 JsonNode task = getNextTask(client, coordinatorUrl, workerId);
@@ -85,6 +83,30 @@ public class WorkerMain {
         } finally {
             heartbeat.shutdownNow();
         }
+    }
+
+    private static void registerWithRetry(HttpClient client, String coordinatorUrl,
+                                           UUID workerId, String workerName) throws InterruptedException {
+        String url = coordinatorUrl + "/api/workers/register";
+        String body;
+        try {
+            body = JSON.writeValueAsString(Map.of("workerId", workerId, "workerName", workerName));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not create worker registration request.", exception);
+        }
+
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                post(client, url, body);
+                System.out.println("Worker registered: " + workerName + " (" + workerId + ")");
+                return;
+            } catch (IOException exception) {
+                System.err.println("Coordinator is not ready; worker registration will retry in 5 seconds: "
+                        + exception.getMessage());
+                Thread.sleep(5000);
+            }
+        }
+        throw new InterruptedException("Worker registration was interrupted.");
     }
 
     private static void downloadInput(HttpClient client, String baseUrl, UUID workerId, UUID taskId, Path destination)
