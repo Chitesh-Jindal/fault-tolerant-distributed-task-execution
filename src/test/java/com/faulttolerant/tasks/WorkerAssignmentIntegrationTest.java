@@ -1,0 +1,92 @@
+package com.faulttolerant.tasks;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = "tasks.root=target/test-task-workspaces")
+@AutoConfigureMockMvc
+class WorkerAssignmentIntegrationTest {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void registeredWorkerClaimsQueuedTaskExactlyOnce() throws Exception {
+        UUID workerId = UUID.randomUUID();
+        String workerJson = """
+                {"workerId":"%s","workerName":"test-worker"}
+                """.formatted(workerId);
+
+        mockMvc.perform(post("/api/workers/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(workerJson))
+                .andExpect(status().isCreated());
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "worker-test.mp4", "video/mp4",
+                "test media".getBytes()
+        );
+        String submission = mockMvc.perform(multipart("/api/tasks").file(file))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString();
+        String taskIdText = submission.replaceAll(
+                "(?s).*\\\"taskId\\\":\\\"([^\\\"]+)\\\".*", "$1");
+        UUID taskId = UUID.fromString(taskIdText);
+
+        mockMvc.perform(get("/api/workers/{workerId}/tasks/next", workerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.taskId").value(taskId.toString()))
+                .andExpect(jsonPath("$.inputPath").value(org.hamcrest.Matchers.endsWith("worker-test.mp4")));
+
+        mockMvc.perform(get("/api/workers/{workerId}/tasks/next", workerId))
+                .andExpect(status().isNoContent());
+
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT status, assigned_worker_id FROM task WHERE task_id = ?")) {
+                statement.setObject(1, taskId);
+                try (ResultSet result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertEquals("RUNNING", result.getString("status"));
+                    assertEquals(workerId, result.getObject("assigned_worker_id", UUID.class));
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT status FROM worker WHERE worker_id = ?")) {
+                statement.setObject(1, workerId);
+                try (ResultSet result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertEquals("BUSY", result.getString("status"));
+                }
+            }
+        } finally {
+            try (Connection connection = DatabaseConnection.getConnection()) {
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM task WHERE task_id = ?")) {
+                    statement.setObject(1, taskId);
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM worker WHERE worker_id = ?")) {
+                    statement.setObject(1, workerId);
+                    statement.executeUpdate();
+                }
+            }
+        }
+    }
+}
