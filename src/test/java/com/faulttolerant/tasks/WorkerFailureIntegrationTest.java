@@ -15,7 +15,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,7 +44,7 @@ class WorkerFailureIntegrationTest {
         UUID taskId = UUID.fromString(submission.replaceAll(
                 "(?s).*\\\"taskId\\\":\\\"([^\\\"]+)\\\".*", "$1"));
 
-        mockMvc.perform(get("/api/workers/{workerId}/tasks/next", workerId))
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/workers/{workerId}/tasks/{taskId}/fail", workerId, taskId))
                 .andExpect(status().isNoContent());
