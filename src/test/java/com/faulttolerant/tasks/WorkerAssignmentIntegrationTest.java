@@ -15,7 +15,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -55,7 +54,7 @@ class WorkerAssignmentIntegrationTest {
                 .andExpect(jsonPath("$.taskId").value(taskId.toString()))
                 .andExpect(jsonPath("$.inputPath").value(org.hamcrest.Matchers.endsWith("worker-test.mp4")));
 
-        mockMvc.perform(get("/api/workers/{workerId}/tasks/next", workerId))
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/workers/{workerId}/tasks/{taskId}/complete", workerId, taskId))
