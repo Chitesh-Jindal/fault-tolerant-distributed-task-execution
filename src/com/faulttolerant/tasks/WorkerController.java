@@ -54,6 +54,19 @@ public class WorkerController {
         }
     }
 
+    @PostMapping("/{workerId}/tasks/{taskId}/fail")
+    public ResponseEntity<Void> failTask(
+            @PathVariable UUID workerId, @PathVariable UUID taskId) {
+        try {
+            workerService.failTask(workerId, taskId);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
+        } catch (SQLException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Task failure could not be recorded.");
+        }
+    }
+
     @GetMapping("/{workerId}/tasks/next")
     public ResponseEntity<AssignedTaskResponse> nextTask(@PathVariable UUID workerId) {
         try {
