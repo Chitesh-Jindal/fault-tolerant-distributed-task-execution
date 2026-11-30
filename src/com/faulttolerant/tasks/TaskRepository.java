@@ -1,11 +1,14 @@
 package com.faulttolerant.tasks;
 
+import org.springframework.stereotype.Repository;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.UUID;
 
 /** Stores task metadata permanently in PostgreSQL. */
+@Repository
 public class TaskRepository {
     private static final String INSERT_TASK_SQL = """
             INSERT INTO task (
