@@ -119,5 +119,48 @@ public class WorkerRepository {
         }
     }
 
+    public void completeTask(UUID workerId, UUID taskId) throws SQLException {
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String workerSql = "SELECT status FROM worker WHERE worker_id = ? FOR UPDATE";
+                try (PreparedStatement statement = connection.prepareStatement(workerSql)) {
+                    statement.setObject(1, workerId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            throw new IllegalArgumentException("Worker is not registered.");
+                        }
+                        if (!"BUSY".equals(result.getString("status"))) {
+                            throw new IllegalArgumentException("Worker has no running task.");
+                        }
+                    }
+                }
+
+                String taskSql = """
+                        UPDATE task
+                        SET status = 'COMPLETED', updated_at = CURRENT_TIMESTAMP
+                        WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(taskSql)) {
+                    statement.setObject(1, taskId);
+                    statement.setObject(2, workerId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new IllegalArgumentException("Task is not running on this worker.");
+                    }
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE worker SET status = 'IDLE', last_heartbeat = CURRENT_TIMESTAMP WHERE worker_id = ?")) {
+                    statement.setObject(1, workerId);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
     public record AssignedTask(UUID taskId, String inputPath, String outputDirectory) {}
 }
