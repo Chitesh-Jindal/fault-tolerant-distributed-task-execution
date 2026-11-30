@@ -38,7 +38,8 @@ class TaskApiIntegrationTest {
                 .andExpect(jsonPath("$.inputFile").value("sample-video.mp4"))
                 .andReturn().getResponse().getContentAsString();
 
-        String taskId = response.replaceAll("(?s).*\\"taskId\\":\\"([^\\"]+)\\".*", "$1");
+        String taskId = response.replaceAll(
+                "(?s).*\\\"taskId\\\":\\\"([^\\\"]+)\\\".*", "$1");
         assertTrue(taskId.matches("[0-9a-fA-F-]{36}"));
 
         String sql = "SELECT input_path, status FROM task WHERE task_id = ?";
