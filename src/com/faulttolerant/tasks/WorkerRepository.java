@@ -55,7 +55,8 @@ public class WorkerRepository {
                 """;
         String assignSql = """
                 UPDATE task
-                SET status = 'RUNNING', assigned_worker_id = ?, updated_at = CURRENT_TIMESTAMP
+                SET status = 'RUNNING', assigned_worker_id = ?, attempt_count = attempt_count + 1,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE task_id = ?
                 """;
         String busySql = """
@@ -232,8 +233,8 @@ public class WorkerRepository {
                 for (UUID workerId : staleWorkers) {
                     String requeueSql = """
                             UPDATE task
-                            SET status = 'QUEUED', assigned_worker_id = NULL,
-                                updated_at = CURRENT_TIMESTAMP
+                            SET status = CASE WHEN attempt_count >= 3 THEN 'FAILED' ELSE 'QUEUED' END,
+                                assigned_worker_id = NULL, updated_at = CURRENT_TIMESTAMP
                             WHERE status = 'RUNNING' AND assigned_worker_id = ?
                             """;
                     try (PreparedStatement statement = connection.prepareStatement(requeueSql)) {

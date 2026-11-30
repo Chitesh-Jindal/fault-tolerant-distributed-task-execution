@@ -106,7 +106,7 @@ Set `COORDINATOR_URL` to point to the coordinator when it is not running on loca
 
 GitHub Actions starts PostgreSQL, applies the schema, builds the application, and runs integration tests. The API integration test uploads a file through HTTP, checks the response, and verifies that the task was stored in PostgreSQL.
 
-The coordinator checks worker heartbeats every 5 seconds. Workers that have not sent a heartbeat for 30 seconds are marked `OFFLINE`; their running tasks are returned to `QUEUED` so another worker can claim them.
+The coordinator checks worker heartbeats every 5 seconds. Workers that have not sent a heartbeat for 30 seconds are marked `OFFLINE`; their running tasks are returned to `QUEUED` so another worker can claim them. Each claim increments the task's attempt count; after three unsuccessful worker attempts, recovery marks the task `FAILED` instead of retrying forever.
 
 ## Fault-tolerance evaluation
 

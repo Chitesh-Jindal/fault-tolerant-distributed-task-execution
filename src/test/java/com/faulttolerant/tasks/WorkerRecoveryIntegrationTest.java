@@ -59,12 +59,13 @@ class WorkerRecoveryIntegrationTest {
 
         try (Connection connection = DatabaseConnection.getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT status, assigned_worker_id FROM task WHERE task_id = ?")) {
+                    "SELECT status, assigned_worker_id, attempt_count FROM task WHERE task_id = ?")) {
                 statement.setObject(1, taskId);
                 try (ResultSet result = statement.executeQuery()) {
                     assertTrue(result.next());
                     assertEquals("QUEUED", result.getString("status"));
                     assertEquals(null, result.getObject("assigned_worker_id"));
+                    assertEquals(1, result.getInt("attempt_count"));
                 }
             }
             try (PreparedStatement statement = connection.prepareStatement(
@@ -100,6 +101,58 @@ class WorkerRecoveryIntegrationTest {
                         "DELETE FROM worker WHERE worker_id IN (?, ?)")) {
                     statement.setObject(1, failedWorkerId);
                     statement.setObject(2, replacementWorkerId);
+                    statement.executeUpdate();
+                }
+            }
+        }
+    }
+
+    @Test
+    void taskIsFailedAfterThreeWorkerAttempts() throws Exception {
+        UUID workerId = UUID.randomUUID();
+        register(workerId, "exhausted-worker");
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "retry-limit.mp4", "video/mp4", "test media".getBytes());
+        String submission = mockMvc.perform(multipart("/api/tasks").file(file))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID taskId = UUID.fromString(submission.replaceAll(
+                "(?s).*\\\\\\\"taskId\\\\\\\":\\\\\\\"([^\\\\\\\"]+)\\\\\\\".*", "$1"));
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE task SET status = 'RUNNING', assigned_worker_id = ?, attempt_count = 3 WHERE task_id = ?")) {
+            statement.setObject(1, workerId);
+            statement.setObject(2, taskId);
+            statement.executeUpdate();
+        }
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE worker SET status = 'BUSY', last_heartbeat = CURRENT_TIMESTAMP - INTERVAL '2 minutes' WHERE worker_id = ?")) {
+            statement.setObject(1, workerId);
+            statement.executeUpdate();
+        }
+
+        recoveryService.recoverNow();
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT status, assigned_worker_id FROM task WHERE task_id = ?")) {
+            statement.setObject(1, taskId);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals("FAILED", result.getString("status"));
+                assertEquals(null, result.getObject("assigned_worker_id"));
+            }
+        } finally {
+            try (Connection connection = DatabaseConnection.getConnection()) {
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM task WHERE task_id = ?")) {
+                    statement.setObject(1, taskId);
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM worker WHERE worker_id = ?")) {
+                    statement.setObject(1, workerId);
                     statement.executeUpdate();
                 }
             }
