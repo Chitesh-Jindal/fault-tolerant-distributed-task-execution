@@ -13,55 +13,86 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 - Scheduled heartbeat monitoring marks stale workers offline and requeues their unfinished tasks.
 - Workers pull queued tasks; task assignment is committed transactionally in PostgreSQL.
 - A standalone Java worker downloads assigned input files over HTTP, uses FFmpeg to transcode videos locally, uploads `processed.mp4` to the coordinator, and reports task success or failure.
-- An FFmpeg integration test generates a short video and verifies the transcoded MP4 output.
-- Automated API-to-PostgreSQL integration tests in GitHub Actions.
+- Task claiming is protected against concurrent workers using PostgreSQL row locks and `SKIP LOCKED`.
+- Status and result retrieval endpoints expose task progress and completed output.
+- Docker Compose starts PostgreSQL, the coordinator, and a worker from the same application image.
+- Integration tests cover PostgreSQL persistence, media processing, worker assignment, concurrent claims, retries, recovery, and output ownership.
 
 ## Technology
 
 - Java 17 and Maven
 - Spring Boot REST API
 - PostgreSQL and JDBC
+- FFmpeg for the media-processing workload
+- Docker and Docker Compose for reproducible deployment
 - JUnit 5 and GitHub Actions for automated testing
 
-## Structure
+## Project structure
 
 ```text
 database/schema.sql
-src/com/faulttolerant/tasks/
-├── DatabaseConnection.java
-├── Main.java
-├── Task.java
-├── TaskController.java
-├── TaskCoordinatorApplication.java
-├── TaskCoordinatorService.java
-├── TaskRepository.java
-├── TaskStatus.java
-├── TaskSubmissionResponse.java
-└── TaskSubmissionService.java
+src/com/faulttolerant/tasks/     # Coordinator API, persistence, and worker runtime
 src/test/java/com/faulttolerant/tasks/
-├── TaskApiIntegrationTest.java
-└── TaskRepositoryIntegrationTest.java
+Dockerfile                       # Shared coordinator/worker image
+docker-compose.yml               # PostgreSQL + coordinator + worker
+.dockerignore
 ```
 
-## Database
+## Run the complete system with Docker
 
-Create the `distributed_tasks` database and apply `database/schema.sql`:
+Requirements: Docker Desktop with the Docker Compose plugin.
+
+1. Copy the example environment file:
+
+```bash
+cp .env.example .env
+```
+
+2. Start the system:
+
+```bash
+docker compose up --build
+```
+
+This starts:
+- PostgreSQL and creates the tables from `database/schema.sql` on the first database-volume initialization.
+- The coordinator API on `http://localhost:8080`.
+- One independent worker that polls the coordinator and processes assigned videos.
+
+Submit a video from another terminal:
+
+```bash
+curl -X POST http://localhost:8080/api/tasks \
+  -F "file=@/absolute/path/to/video.mp4"
+```
+
+The response contains the task UUID. Check progress and download the completed result:
+
+```bash
+curl http://localhost:8080/api/tasks/<TASK_ID>
+curl -o processed.mp4 http://localhost:8080/api/tasks/<TASK_ID>/result
+```
+
+View logs and stop the system:
+
+```bash
+docker compose logs -f coordinator worker
+docker compose down
+```
+
+PostgreSQL data and coordinator task files are stored in named Docker volumes and survive container recreation. To remove the stored data as well, use `docker compose down -v`.
+
+The sample `.env.example` credentials are for local development only. Change them before using the system beyond your own machine. Do not commit the real `.env` file.
+
+## Run without Docker
+
+Create the `distributed_tasks` database and apply the schema:
 
 ```bash
 psql -U postgres -d distributed_tasks -f database/schema.sql
 ```
 
-Configure these environment variables in the runtime:
-
-- `DB_URL` (default: `jdbc:postgresql://localhost:5432/distributed_tasks`)
-- `DB_USER`
-- `DB_PASSWORD`
-
-Never commit real credentials.
-
-## Run
-
-Build:
+Set `DB_URL`, `DB_USER`, and `DB_PASSWORD`, then build and test:
 
 ```bash
 mvn clean verify
@@ -73,44 +104,47 @@ Start the coordinator:
 mvn spring-boot:run
 ```
 
-Submit a file:
-
-```bash
-curl -X POST http://localhost:8080/api/tasks \
-  -F "file=@test-files/sample.txt"
-```
-
-A successful request returns HTTP `201 Created` with the task UUID, initial status, and uploaded filename. Use `GET /api/tasks/{taskId}` to check progress and `GET /api/tasks/{taskId}/result` to download the MP4 after completion. The coordinator copies the upload into a UUID-specific workspace and persists the task record before returning success.
-
-## Worker coordination API
-
-- `POST /api/workers/register` with JSON `{"workerId":"<uuid>","workerName":"worker-1"}` registers an idle worker.
-- `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
-- `POST /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
-- `GET /api/workers/{workerId}/tasks/{taskId}/input` streams the input to the worker only when that worker owns the running task.
-- `PUT /api/workers/{workerId}/tasks/{taskId}/output` streams the processed MP4 back to the coordinator, again checking task ownership.
-- `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
-- `POST /api/workers/{workerId}/tasks/{taskId}/fail` requeues a task after a processing failure (or marks it `FAILED` after the third attempt) and returns the worker to `IDLE`.
-
-Task claiming uses a PostgreSQL transaction and row locks with `SKIP LOCKED`, so concurrent workers do not claim the same task. A successful claim changes the task to `RUNNING` and the worker to `BUSY`. Completion verifies that the task is running on the reporting worker, then updates task and worker states in one transaction.
-
-## Run a worker
-
-Install FFmpeg and make sure `ffmpeg` is available on the system PATH. Start the coordinator first, then start a worker in a separate terminal:
+Install FFmpeg and start a worker in a separate terminal:
 
 ```bash
 mvn -q dependency:copy-dependencies package
 java -cp "target/classes:target/dependency/*" com.faulttolerant.tasks.WorkerMain
 ```
 
-Set `COORDINATOR_URL` to point to the coordinator when it is not running on localhost. Optional environment variables are `WORKER_NAME` and `FFMPEG_PATH`. The worker registers, sends heartbeats, polls for tasks, downloads input to its own temporary workspace, processes it, uploads `processed.mp4` to the coordinator's task workspace, and reports completion or failure. Worker and coordinator do not need to share a filesystem.
+Set `COORDINATOR_URL` if the coordinator is not running at `http://localhost:8080`. Optional worker variables are `WORKER_NAME` and `FFMPEG_PATH`.
+
+## API overview
+
+### Tasks
+- `POST /api/tasks` accepts a multipart file upload and returns a task UUID.
+- `GET /api/tasks/{taskId}` returns task status and input filename.
+- `GET /api/tasks/{taskId}/result` downloads the MP4 only after successful completion.
+
+### Workers
+- `POST /api/workers/register` registers a worker.
+- `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
+- `POST /api/workers/{workerId}/tasks/next` lets an idle worker claim a queued task; an empty queue returns `204 No Content`.
+- `GET /api/workers/{workerId}/tasks/{taskId}/input` streams input only to the worker that owns the running task.
+- `PUT /api/workers/{workerId}/tasks/{taskId}/output` uploads the processed MP4 after checking task ownership.
+- `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned task completed.
+- `POST /api/workers/{workerId}/tasks/{taskId}/fail` requeues failed work, or marks it `FAILED` after the third unsuccessful attempt.
+
+Workers and the coordinator communicate over HTTP. They do not share a filesystem: each worker downloads its input into a local workspace and uploads its output to the coordinator.
+
+## Fault tolerance
+
+The coordinator checks worker heartbeats every 5 seconds. A worker that has not sent a heartbeat for 30 seconds is marked `OFFLINE`; its running tasks are returned to `QUEUED` so another worker can claim them. Each claim increments the attempt count, and after three unsuccessful attempts the task is marked `FAILED` rather than retrying forever.
+
+Task claiming uses a PostgreSQL transaction with row locks and `SKIP LOCKED`, preventing two concurrent workers from claiming the same task. Output upload and completion both verify current task ownership, preventing a stale worker from publishing after reassignment.
 
 ## Automated verification
 
-GitHub Actions starts PostgreSQL, applies the schema, builds the application, and runs integration tests. The API integration test uploads a file through HTTP, checks the response, and verifies that the task was stored in PostgreSQL.
-
-The coordinator checks worker heartbeats every 5 seconds. Workers that have not sent a heartbeat for 30 seconds are marked `OFFLINE`; their running tasks are returned to `QUEUED` so another worker can claim them. Each claim increments the task's attempt count; after three unsuccessful worker attempts, recovery marks the task `FAILED` instead of retrying forever.
+GitHub Actions starts PostgreSQL, applies the schema, runs the integration tests, and builds the Docker image. Tests cover database persistence, FFmpeg processing, worker registration and assignment, concurrent task claims, retry behavior, heartbeat recovery, stale-worker output rejection, and result API behavior.
 
 ## Fault-tolerance evaluation
 
-The planned evaluation measures recovery success rate, recovery time, reprocessing/lost-work overhead, and final-output correctness after failures.
+The evaluation measures:
+1. Recovery success rate.
+2. Recovery time from failure detection to resumption/completion.
+3. Reprocessing/lost-work overhead while preserving completed work.
+4. Final-output correctness after failures, retries, and stale worker activity.

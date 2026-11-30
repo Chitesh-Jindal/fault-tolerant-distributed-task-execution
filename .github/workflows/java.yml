@@ -44,3 +44,5 @@ jobs:
         run: PGPASSWORD=postgres psql -h localhost -U postgres -d distributed_tasks -f database/schema.sql
       - name: Build and run tests
         run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Build Docker image
+        run: docker build --tag fault-tolerant-task-system:ci .

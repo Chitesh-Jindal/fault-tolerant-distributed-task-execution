@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: distributed_tasks
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d distributed_tasks"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  coordinator:
+    build: .
+    command: ["java", "-jar", "/app/app.jar"]
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/distributed_tasks
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me}
+      tasks.root: /app/data/tasks
+    ports:
+      - "8080:8080"
+    volumes:
+      - task-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command:
+      - java
+      - -cp
+      - /app/classes:/app/dependency/*
+      - com.faulttolerant.tasks.WorkerMain
+    environment:
+      COORDINATOR_URL: http://coordinator:8080
+      FFMPEG_PATH: ffmpeg
+      WORKER_NAME: worker-1
+    depends_on:
+      - coordinator
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  task-data:
