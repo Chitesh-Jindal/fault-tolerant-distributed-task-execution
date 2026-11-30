@@ -59,7 +59,10 @@ public class WorkerMain {
 
                 UUID taskId = UUID.fromString(task.get("taskId").asText());
                 try {
-                    transcode(task, ffmpegPath);
+                    Path output = new MediaProcessor(ffmpegPath).process(
+                            Path.of(task.get("inputPath").asText()),
+                            Path.of(task.get("outputDirectory").asText()));
+                    System.out.println("Media output: " + output);
                     post(client, coordinatorUrl + "/api/workers/" + workerId
                             + "/tasks/" + taskId + "/complete", "");
                     System.out.println("Completed task: " + taskId);
@@ -89,30 +92,6 @@ public class WorkerMain {
             throw new IOException("Task polling failed with HTTP " + response.statusCode());
         }
         return JSON.readTree(response.body());
-    }
-
-    private static void transcode(JsonNode task, String ffmpegPath)
-            throws IOException, InterruptedException {
-        Path input = Path.of(task.get("inputPath").asText()).toAbsolutePath().normalize();
-        Path outputDirectory = Path.of(task.get("outputDirectory").asText())
-                .toAbsolutePath().normalize();
-
-        if (!Files.isRegularFile(input) || !Files.isReadable(input)) {
-            throw new IOException("Assigned input file is missing or unreadable: " + input);
-        }
-        Files.createDirectories(outputDirectory);
-        Path output = outputDirectory.resolve("processed.mp4");
-
-        Process process = new ProcessBuilder(
-                ffmpegPath, "-nostdin", "-y", "-i", input.toString(),
-                "-c:v", "libx264", "-preset", "veryfast",
-                "-c:a", "aac", "-movflags", "+faststart", output.toString()
-        ).inheritIO().start();
-
-        int exitCode = process.waitFor();
-        if (exitCode != 0 || !Files.isRegularFile(output) || Files.size(output) == 0) {
-            throw new IOException("FFmpeg processing failed with exit code " + exitCode);
-        }
     }
 
     private static void post(HttpClient client, String url, String body)

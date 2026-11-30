@@ -11,6 +11,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 - Worker registration and heartbeat endpoints.
 - Workers pull queued tasks; task assignment is committed transactionally in PostgreSQL.
 - A standalone Java worker uses FFmpeg to transcode assigned videos and reports task success or failure.
+- An FFmpeg integration test generates a short video and verifies the transcoded MP4 output.
 - Automated API-to-PostgreSQL integration tests in GitHub Actions.
 
 ## Technology
@@ -83,7 +84,7 @@ A successful request returns HTTP `201 Created` with the task UUID, initial stat
 
 - `POST /api/workers/register` with JSON `{"workerId":"<uuid>","workerName":"worker-1"}` registers an idle worker.
 - `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
-- `GET /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
+- `POST /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
 - `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
 - `POST /api/workers/{workerId}/tasks/{taskId}/fail` records processing failure and returns the worker to `IDLE`.
 

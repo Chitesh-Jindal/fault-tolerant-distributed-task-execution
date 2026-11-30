@@ -166,6 +166,16 @@ public class WorkerRepository {
         try (Connection connection = DatabaseConnection.getConnection()) {
             connection.setAutoCommit(false);
             try {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT status FROM worker WHERE worker_id = ? FOR UPDATE")) {
+                    statement.setObject(1, workerId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next() || !"BUSY".equals(result.getString("status"))) {
+                            throw new IllegalArgumentException("Worker has no running task.");
+                        }
+                    }
+                }
+
                 String taskSql = """
                         UPDATE task
                         SET status = 'FAILED', updated_at = CURRENT_TIMESTAMP

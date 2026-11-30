@@ -67,7 +67,7 @@ public class WorkerController {
         }
     }
 
-    @GetMapping("/{workerId}/tasks/next")
+    @PostMapping("/{workerId}/tasks/next")
     public ResponseEntity<AssignedTaskResponse> nextTask(@PathVariable UUID workerId) {
         try {
             WorkerRepository.AssignedTask task = workerService.getNextTask(workerId);
