@@ -15,14 +15,13 @@ import java.util.stream.Stream;
 public class TaskCoordinatorService {
     private final TaskSubmissionService submissionService;
     private final TaskRepository taskRepository;
-    private final Path uploadRoot;
 
     public TaskCoordinatorService(
             TaskRepository taskRepository,
             @Value("${tasks.root:output/tasks}") String tasksRoot) {
         this.taskRepository = taskRepository;
-        this.uploadRoot = Path.of(tasksRoot).toAbsolutePath().normalize();
-        this.submissionService = new TaskSubmissionService(uploadRoot);
+        this.submissionService = new TaskSubmissionService(
+                Path.of(tasksRoot).toAbsolutePath().normalize());
     }
 
     public Task submit(MultipartFile file) throws IOException, SQLException {
@@ -46,7 +45,16 @@ public class TaskCoordinatorService {
 
         try {
             file.transferTo(temporaryInput);
-            Task task = submissionService.submitTask(temporaryInput);
+            Task stagedTask = submissionService.submitTask(temporaryInput);
+
+            // The client-side source path is unknown to the coordinator; retain its filename as metadata.
+            Task task = new Task(
+                    stagedTask.getTaskId(),
+                    Path.of(safeName),
+                    stagedTask.getInputPath(),
+                    stagedTask.getWorkspacePath(),
+                    stagedTask.getStatus()
+            );
 
             try {
                 taskRepository.save(task);
