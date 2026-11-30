@@ -46,6 +46,7 @@ public class TaskCoordinatorService {
         try {
             file.transferTo(temporaryInput);
             Task stagedTask = submissionService.submitTask(temporaryInput);
+            stagedTask.setStatus(TaskStatus.QUEUED);
 
             // The client-side source path is unknown to the coordinator; retain its filename as metadata.
             Task task = new Task(
