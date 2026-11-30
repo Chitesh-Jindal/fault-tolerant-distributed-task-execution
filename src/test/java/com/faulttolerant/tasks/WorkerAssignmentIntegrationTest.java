@@ -32,13 +32,9 @@ class WorkerAssignmentIntegrationTest {
 
     @Test
     void staleWorkerCannotPublishOutputAfterTaskIsRequeued() throws Exception {
-        UUID workerId = UUID.randomUUID();
-        mockMvc.perform(post("/api/workers/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"workerId":"%s","workerName":"stale-worker"}
-                                """.formatted(workerId)))
-                .andExpect(status().isCreated());
+        UUID staleWorkerId = UUID.randomUUID();
+        UUID replacementWorkerId = UUID.randomUUID();
+        registerWorker(staleWorkerId, "stale-worker");
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", "stale-worker.mp4", "video/mp4", "input".getBytes());
@@ -48,28 +44,43 @@ class WorkerAssignmentIntegrationTest {
         UUID taskId = UUID.fromString(new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree(response).get("taskId").asText());
 
-        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", staleWorkerId))
                 .andExpect(status().isOk());
 
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "UPDATE task SET status = 'QUEUED', assigned_worker_id = NULL WHERE task_id = ?")) {
-            statement.setObject(1, taskId);
-            statement.executeUpdate();
+        // Simulate recovery: revoke the old assignment and mark its worker offline.
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE task SET status = 'QUEUED', assigned_worker_id = NULL WHERE task_id = ?")) {
+                statement.setObject(1, taskId);
+                statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE worker SET status = 'OFFLINE' WHERE worker_id = ?")) {
+                statement.setObject(1, staleWorkerId);
+                statement.executeUpdate();
+            }
         }
 
+        registerWorker(replacementWorkerId, "replacement-worker");
+        mockMvc.perform(post("/api/workers/{workerId}/tasks/next", replacementWorkerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.taskId").value(taskId.toString()));
+
+        // The old worker must not overwrite output after another worker owns the task.
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
-                        "/api/workers/{workerId}/tasks/{taskId}/output", workerId, taskId)
+                        "/api/workers/{workerId}/tasks/{taskId}/output", staleWorkerId, taskId)
                         .contentType(MediaType.APPLICATION_OCTET_STREAM)
                         .content("stale output".getBytes()))
                 .andExpect(status().isConflict());
 
         try (Connection connection = DatabaseConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT output_directory FROM task WHERE task_id = ?")) {
+                     "SELECT output_directory, assigned_worker_id, status FROM task WHERE task_id = ?")) {
             statement.setObject(1, taskId);
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next());
+                assertEquals(replacementWorkerId, result.getObject("assigned_worker_id", UUID.class));
+                assertEquals("RUNNING", result.getString("status"));
                 assertEquals(false, java.nio.file.Files.exists(
                         java.nio.file.Path.of(result.getString("output_directory")).resolve("processed.mp4")));
             }
@@ -79,12 +90,23 @@ class WorkerAssignmentIntegrationTest {
                     statement.setObject(1, taskId);
                     statement.executeUpdate();
                 }
-                try (PreparedStatement statement = connection.prepareStatement("DELETE FROM worker WHERE worker_id = ?")) {
-                    statement.setObject(1, workerId);
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM worker WHERE worker_id IN (?, ?)")) {
+                    statement.setObject(1, staleWorkerId);
+                    statement.setObject(2, replacementWorkerId);
                     statement.executeUpdate();
                 }
             }
         }
+    }
+
+    private void registerWorker(UUID workerId, String workerName) throws Exception {
+        mockMvc.perform(post("/api/workers/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workerId":"%s","workerName":"%s"}
+                                """.formatted(workerId, workerName)))
+                .andExpect(status().isCreated());
     }
 
     @Test
