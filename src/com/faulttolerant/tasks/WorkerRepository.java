@@ -35,7 +35,8 @@ public class WorkerRepository {
     public void heartbeat(UUID workerId) throws SQLException {
         String sql = """
                 UPDATE worker
-                SET last_heartbeat = CURRENT_TIMESTAMP
+                SET status = CASE WHEN status = 'OFFLINE' THEN 'IDLE' ELSE status END,
+                    last_heartbeat = CURRENT_TIMESTAMP
                 WHERE worker_id = ?
                 """;
         try (Connection connection = DatabaseConnection.getConnection();
