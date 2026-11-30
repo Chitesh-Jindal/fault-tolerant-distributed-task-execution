@@ -6,7 +6,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 
 - HTTP file submission through a Spring Boot coordinator API.
 - Task status lookup and completed MP4 result download endpoints.
-- Input validation and isolated task workspaces.
+- Input validation, a 500 MB upload limit, and isolated task workspaces.
 - Unique UUID task identifiers and task lifecycle status.
 - Durable task metadata stored in PostgreSQL using JDBC.
 - Worker registration and heartbeat endpoints.
@@ -66,7 +66,7 @@ curl -X POST http://localhost:8080/api/tasks \
   -F "file=@/absolute/path/to/video.mp4"
 ```
 
-The response contains the task UUID. Check progress and download the completed result:
+Uploads up to 500 MB are accepted by default. The response contains the task UUID. Check progress and download the completed result:
 
 ```bash
 curl http://localhost:8080/api/tasks/<TASK_ID>
@@ -139,7 +139,7 @@ Task claiming uses a PostgreSQL transaction with row locks and `SKIP LOCKED`, pr
 
 ## Automated verification
 
-GitHub Actions starts PostgreSQL, applies the schema, runs the integration tests, builds the Docker image, and starts the complete Compose deployment. The deployment smoke test starts two workers, pauses the worker that claims a real FFmpeg job, waits for heartbeat-based recovery and reassignment, verifies the replacement worker completes the output, then resumes the original worker. Stale-worker output rejection is separately covered by an integration test. Tests also cover database persistence, worker registration and assignment, concurrent task claims, retry behavior, heartbeat recovery, stale-worker output rejection, and result API behavior.
+GitHub Actions starts PostgreSQL, applies the schema, runs the integration tests, builds the Docker image, and starts the complete Compose deployment. The deployment smoke test starts two workers, pauses the worker that claims a real FFmpeg job, waits for heartbeat-based recovery and reassignment, verifies the replacement worker completes the output, then resumes the original worker. Stale-worker output rejection after a replacement worker has claimed the task is covered by an integration test. The 10 integration tests cover database persistence, media processing, worker registration and assignment, concurrent task claims, retry limits, heartbeat recovery, stale-worker output rejection after reassignment, multipart uploads above Spring's default limit, and result API behavior.
 
 ## Fault-tolerance evaluation
 
