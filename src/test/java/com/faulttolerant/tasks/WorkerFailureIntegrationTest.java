@@ -51,11 +51,13 @@ class WorkerFailureIntegrationTest {
 
         try (Connection connection = DatabaseConnection.getConnection()) {
             try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT status FROM task WHERE task_id = ?")) {
+                    "SELECT status, assigned_worker_id, attempt_count FROM task WHERE task_id = ?")) {
                 statement.setObject(1, taskId);
                 try (ResultSet result = statement.executeQuery()) {
                     assertTrue(result.next());
-                    assertEquals("FAILED", result.getString("status"));
+                    assertEquals("QUEUED", result.getString("status"));
+                    assertEquals(null, result.getObject("assigned_worker_id"));
+                    assertEquals(1, result.getInt("attempt_count"));
                 }
             }
             try (PreparedStatement statement = connection.prepareStatement(

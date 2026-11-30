@@ -89,7 +89,7 @@ A successful request returns HTTP `201 Created` with the task UUID, initial stat
 - `GET /api/workers/{workerId}/tasks/{taskId}/input` streams the input to the worker only when that worker owns the running task.
 - `PUT /api/workers/{workerId}/tasks/{taskId}/output` streams the processed MP4 back to the coordinator, again checking task ownership.
 - `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
-- `POST /api/workers/{workerId}/tasks/{taskId}/fail` records processing failure and returns the worker to `IDLE`.
+- `POST /api/workers/{workerId}/tasks/{taskId}/fail` requeues a task after a processing failure (or marks it `FAILED` after the third attempt) and returns the worker to `IDLE`.
 
 Task claiming uses a PostgreSQL transaction and row locks with `SKIP LOCKED`, so concurrent workers do not claim the same task. A successful claim changes the task to `RUNNING` and the worker to `BUSY`. Completion verifies that the task is running on the reporting worker, then updates task and worker states in one transaction.
 

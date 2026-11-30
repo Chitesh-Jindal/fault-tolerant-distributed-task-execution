@@ -225,7 +225,9 @@ public class WorkerRepository {
 
                 String taskSql = """
                         UPDATE task
-                        SET status = 'FAILED', updated_at = CURRENT_TIMESTAMP
+                        SET status = CASE WHEN attempt_count >= 3 THEN 'FAILED' ELSE 'QUEUED' END,
+                            assigned_worker_id = NULL,
+                            updated_at = CURRENT_TIMESTAMP
                         WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
                         """;
                 try (PreparedStatement statement = connection.prepareStatement(taskSql)) {
