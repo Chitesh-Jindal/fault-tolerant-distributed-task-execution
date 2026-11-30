@@ -46,3 +46,36 @@ jobs:
         run: mvn --batch-mode --no-transfer-progress clean verify
       - name: Build Docker image
         run: docker build --tag fault-tolerant-task-system:ci .
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+      - name: Start and smoke-test the complete stack
+        run: |
+          docker compose up -d --build
+          trap 'docker compose down -v' EXIT
+
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+              http://localhost:8080/api/tasks/00000000-0000-0000-0000-000000000000 || true)
+            if [ "$status" = "404" ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$status" != "404" ]; then
+            docker compose logs
+            echo "Coordinator did not become ready."
+            exit 1
+          fi
+
+          for attempt in $(seq 1 30); do
+            if docker compose logs worker 2>&1 | grep -q "Worker registered:"; then
+              echo "Coordinator API is reachable and worker registered successfully."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          docker compose logs
+          echo "Worker did not register with the coordinator."
+          exit 1
