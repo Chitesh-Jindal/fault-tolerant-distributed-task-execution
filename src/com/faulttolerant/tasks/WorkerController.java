@@ -41,6 +41,19 @@ public class WorkerController {
         }
     }
 
+    @PostMapping("/{workerId}/tasks/{taskId}/complete")
+    public ResponseEntity<Void> completeTask(
+            @PathVariable UUID workerId, @PathVariable UUID taskId) {
+        try {
+            workerService.completeTask(workerId, taskId);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage());
+        } catch (SQLException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Task completion could not be recorded.");
+        }
+    }
+
     @GetMapping("/{workerId}/tasks/next")
     public ResponseEntity<AssignedTaskResponse> nextTask(@PathVariable UUID workerId) {
         try {
