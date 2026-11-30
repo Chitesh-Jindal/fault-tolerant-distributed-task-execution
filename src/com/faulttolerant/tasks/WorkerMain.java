@@ -82,7 +82,7 @@ public class WorkerMain {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/workers/" + workerId + "/tasks/next"))
                 .timeout(Duration.ofSeconds(15))
-                .GET()
+                .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() == 204) {
