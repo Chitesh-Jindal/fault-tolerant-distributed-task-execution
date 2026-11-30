@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 echo "Generating a short valid MP4 test input..."
 ffmpeg -hide_banner -loglevel error -f lavfi \
-  -i "testsrc=size=1280x720:rate=30" -t 20 \
+  -i "testsrc=size=1920x1080:rate=30" -t 60 \
   -pix_fmt yuv420p -c:v libx264 -preset ultrafast \
   "$WORK_DIR/input.mp4"
 
@@ -32,18 +32,24 @@ fi
 echo "Submitted task: $TASK_ID"
 
 echo "Waiting for one worker to claim the task..."
-for attempt in $(seq 1 60); do
+for attempt in $(seq 1 300); do
   for container_id in $(docker compose ps -q worker); do
     if docker logs "$container_id" 2>&1 | grep -q "Claimed task: $TASK_ID"; then
       PAUSED_CONTAINER="$container_id"
       break 2
     fi
   done
-  sleep 1
+  sleep 0.1
 done
 if [[ -z "$PAUSED_CONTAINER" ]]; then
   docker compose logs worker
   echo "No worker claimed the submitted task."
+  exit 1
+fi
+
+CURRENT_STATUS="$(curl --fail --silent --show-error "$BASE_URL/api/tasks/$TASK_ID" | jq -r '.status')"
+if [[ "$CURRENT_STATUS" != "RUNNING" ]]; then
+  echo "Worker completed the task before failure injection could pause it (status=$CURRENT_STATUS)."
   exit 1
 fi
 
