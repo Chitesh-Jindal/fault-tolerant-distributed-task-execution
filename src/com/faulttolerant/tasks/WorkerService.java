@@ -31,4 +31,8 @@ public class WorkerService {
     public void completeTask(UUID workerId, UUID taskId) throws SQLException {
         workerRepository.completeTask(workerId, taskId);
     }
+
+    public void failTask(UUID workerId, UUID taskId) throws SQLException {
+        workerRepository.failTask(workerId, taskId);
+    }
 }
