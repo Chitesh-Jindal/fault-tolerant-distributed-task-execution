@@ -27,6 +27,7 @@ public class WorkerMain {
     public static void main(String[] args) throws Exception {
         String coordinatorUrl = env("COORDINATOR_URL", "http://localhost:8080");
         String ffmpegPath = env("FFMPEG_PATH", "ffmpeg");
+        boolean realtimeInput = Boolean.parseBoolean(env("MEDIA_PROCESSING_REALTIME", "false"));
         UUID workerId = UUID.randomUUID();
         String workerName = env("WORKER_NAME", "worker-" + workerId.toString().substring(0, 8));
 
@@ -62,7 +63,7 @@ public class WorkerMain {
                     Path input = workerWorkspace.resolve(task.path("inputFileName").asText("input-video"));
                     downloadInput(client, coordinatorUrl, workerId, taskId, input);
                     Path outputDirectory = workerWorkspace.resolve("output");
-                    Path output = new MediaProcessor(ffmpegPath).process(input, outputDirectory);
+                    Path output = new MediaProcessor(ffmpegPath, realtimeInput).process(input, outputDirectory);
                     uploadOutput(client, coordinatorUrl, workerId, taskId, output);
                     System.out.println("Media output uploaded for task: " + taskId);
                     post(client, coordinatorUrl + "/api/workers/" + workerId
