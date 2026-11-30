@@ -20,24 +20,24 @@ A Java project that explores how a coordinator can distribute tasks across worke
 | PostgreSQL | Durable task metadata | In use |
 | JDBC | Java-to-PostgreSQL communication | In use |
 | Spring Boot | Coordinator REST API | Planned |
-| Redis | Fast shared state/coordination where appropriate | Planned |
-| Kafka | Asynchronous task/event messaging where appropriate | Planned |
+| Redis | Shared coordination state, if required by the design | Planned |
+| Kafka | Asynchronous task/event messaging, if required by the design | Planned |
 | Docker | Repeatable multi-service deployment | Planned |
 
 ## Project structure
 
 ```text
 .
-├── src/
-│   └── com/faulttolerant/tasks/
-│       ├── DatabaseConnection.java
-│       ├── Main.java
-│       ├── Task.java
-│       ├── TaskRepository.java
-│       ├── TaskStatus.java
-│       └── TaskSubmissionService.java
-├── test-files/
-│   └── sample.txt
+├── .github/workflows/java.yml
+├── database/schema.sql
+├── src/com/faulttolerant/tasks/
+│   ├── DatabaseConnection.java
+│   ├── Main.java
+│   ├── Task.java
+│   ├── TaskRepository.java
+│   ├── TaskStatus.java
+│   └── TaskSubmissionService.java
+├── test-files/sample.txt
 ├── .env.example
 ├── .gitignore
 └── pom.xml
@@ -48,42 +48,55 @@ A Java project that explores how a coordinator can distribute tasks across worke
 Requirements: JDK 17+ and Maven.
 
 ```bash
-mvn clean package
+mvn clean verify
 ```
+
+GitHub Actions runs the same Maven verification on pushes and pull requests to `main`.
+
+## Database setup
+
+Create the `distributed_tasks` database if it does not already exist, then execute `database/schema.sql` against that database. The script creates the required `task` table if it does not exist.
+
+For example, from a terminal:
+
+```bash
+psql -U postgres -d distributed_tasks -f database/schema.sql
+```
+
+The table stores:
+
+- `task_id`: unique task UUID
+- `original_input_path`: location of the submitted source file
+- `input_path`: location of the task's copied input file
+- `output_directory`: task-specific workspace/output directory
+- `status`: current task lifecycle state
+- `created_at`, `updated_at`: database timestamps
 
 ## Run the task submission flow
 
-Configure the database environment variables first (see below), then run from the repository root:
+Configure `DB_URL`, `DB_USER`, and `DB_PASSWORD` in your IntelliJ Run Configuration or shell environment. See `.env.example` for the expected names. Do not commit real credentials.
+
+Then run from the repository root:
 
 ```bash
-java -cp target/classes:$(find ~/.m2/repository/org/postgresql/postgresql -name 'postgresql-*.jar' | sort | tail -n 1) com.faulttolerant.tasks.Main test-files/sample.txt output/tasks
+java -cp "target/classes:$(find ~/.m2/repository/org/postgresql/postgresql -name 'postgresql-*.jar' | sort | tail -n 1)" com.faulttolerant.tasks.Main test-files/sample.txt output/tasks
 ```
 
-The program validates and copies the input file, creates a task record in PostgreSQL, and prints the task ID and workspace. Each submission gets a separate UUID-named workspace.
+The application validates and copies the input, then inserts the task metadata into PostgreSQL.
 
-## PostgreSQL configuration
+## Verify the inserted task
 
-The database connection reads these environment variables:
+Run this query in the `distributed_tasks` database:
 
-- `DB_URL` (defaults to `jdbc:postgresql://localhost:5432/distributed_tasks`)
-- `DB_USER`
-- `DB_PASSWORD`
+```sql
+SELECT task_id, original_input_path, input_path, output_directory,
+       status, created_at, updated_at
+FROM task
+ORDER BY created_at DESC
+LIMIT 5;
+```
 
-Set them in your IntelliJ Run Configuration or shell environment. Do not commit real credentials.
-
-The existing database must contain a `task` table with these columns:
-
-| Column | Type / constraint |
-|---|---|
-| `task_id` | `UUID PRIMARY KEY` |
-| `original_input_path` | `TEXT NOT NULL` |
-| `input_path` | `TEXT NOT NULL` |
-| `output_directory` | `TEXT NOT NULL` |
-| `status` | `VARCHAR(10) NOT NULL`, restricted to `ACCEPTED`, `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED` |
-| `created_at` | `TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP` |
-| `updated_at` | `TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP` |
-
-The repository inserts the task ID, original input path, copied input path, task workspace (stored in `output_directory`), and initial status. PostgreSQL supplies the timestamp defaults.
+A successful submission should appear with status `ACCEPTED`.
 
 ## Fault-tolerance evaluation
 
