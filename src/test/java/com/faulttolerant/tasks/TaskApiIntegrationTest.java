@@ -15,6 +15,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = "tasks.root=target/test-task-workspaces")
@@ -41,6 +42,18 @@ class TaskApiIntegrationTest {
         String taskId = response.replaceAll(
                 "(?s).*\\\"taskId\\\":\\\"([^\\\"]+)\\\".*", "$1");
         assertTrue(taskId.matches("[0-9a-fA-F-]{36}"));
+
+        mockMvc.perform(get("/api/tasks/{taskId}", taskId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.taskId").value(taskId))
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.inputFile").value("sample-video.mp4"));
+
+        mockMvc.perform(get("/api/tasks/{taskId}/result", taskId))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/tasks/{taskId}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
 
         String sql = "SELECT original_input_path, input_path, status FROM task WHERE task_id = ?";
         try (Connection connection = DatabaseConnection.getConnection();

@@ -5,6 +5,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 ## Current implementation
 
 - HTTP file submission through a Spring Boot coordinator API.
+- Task status lookup and completed MP4 result download endpoints.
 - Input validation and isolated task workspaces.
 - Unique UUID task identifiers and task lifecycle status.
 - Durable task metadata stored in PostgreSQL using JDBC.
@@ -79,7 +80,7 @@ curl -X POST http://localhost:8080/api/tasks \
   -F "file=@test-files/sample.txt"
 ```
 
-A successful request returns HTTP `201 Created` with the task UUID, initial status, and uploaded filename. The coordinator copies the upload into a UUID-specific workspace and persists the task record before returning success.
+A successful request returns HTTP `201 Created` with the task UUID, initial status, and uploaded filename. Use `GET /api/tasks/{taskId}` to check progress and `GET /api/tasks/{taskId}/result` to download the MP4 after completion. The coordinator copies the upload into a UUID-specific workspace and persists the task record before returning success.
 
 ## Worker coordination API
 

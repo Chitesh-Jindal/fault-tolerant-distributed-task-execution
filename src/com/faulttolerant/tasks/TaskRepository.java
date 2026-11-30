@@ -6,6 +6,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.nio.file.Path;
+import java.sql.ResultSet;
 
 /** Stores task metadata permanently in PostgreSQL. */
 @Repository
@@ -37,4 +39,24 @@ public class TaskRepository {
             }
         }
     }
+    public TaskDetails findById(UUID taskId) throws SQLException {
+        String sql = """
+                SELECT task_id, status, original_input_path, output_directory
+                FROM task WHERE task_id = ?
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, taskId);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) return null;
+                return new TaskDetails(
+                        result.getObject("task_id", UUID.class),
+                        result.getString("status"),
+                        result.getString("original_input_path"),
+                        Path.of(result.getString("output_directory")));
+            }
+        }
+    }
+
+    public record TaskDetails(UUID taskId, String status, String inputFile, Path outputDirectory) {}
 }

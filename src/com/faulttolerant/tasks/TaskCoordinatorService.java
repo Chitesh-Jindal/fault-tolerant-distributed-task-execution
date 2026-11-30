@@ -69,6 +69,10 @@ public class TaskCoordinatorService {
         }
     }
 
+    public TaskRepository.TaskDetails getTask(java.util.UUID taskId) throws SQLException {
+        return taskRepository.findById(taskId);
+    }
+
     private void deleteDirectory(Path directory) throws IOException {
         if (!Files.exists(directory)) {
             return;
