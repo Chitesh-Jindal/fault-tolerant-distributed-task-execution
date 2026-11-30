@@ -162,5 +162,37 @@ public class WorkerRepository {
         }
     }
 
+    public void failTask(UUID workerId, UUID taskId) throws SQLException {
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String taskSql = """
+                        UPDATE task
+                        SET status = 'FAILED', updated_at = CURRENT_TIMESTAMP
+                        WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(taskSql)) {
+                    statement.setObject(1, taskId);
+                    statement.setObject(2, workerId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new IllegalArgumentException("Task is not running on this worker.");
+                    }
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "UPDATE worker SET status = 'IDLE', last_heartbeat = CURRENT_TIMESTAMP WHERE worker_id = ? AND status = 'BUSY'")) {
+                    statement.setObject(1, workerId);
+                    if (statement.executeUpdate() != 1) {
+                        throw new IllegalArgumentException("Worker is not busy.");
+                    }
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
     public record AssignedTask(UUID taskId, String inputPath, String outputDirectory) {}
 }
