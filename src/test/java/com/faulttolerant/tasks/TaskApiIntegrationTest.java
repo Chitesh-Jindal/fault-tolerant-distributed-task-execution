@@ -49,7 +49,7 @@ class TaskApiIntegrationTest {
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next(), "Task must be stored in PostgreSQL");
                 assertEquals("sample-video.mp4", result.getString("original_input_path"));
-                assertEquals("ACCEPTED", result.getString("status"));
+                assertEquals("QUEUED", result.getString("status"));
                 assertTrue(result.getString("input_path").endsWith("sample-video.mp4"));
             }
         } finally {
