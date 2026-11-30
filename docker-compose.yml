@@ -42,7 +42,6 @@ services:
     environment:
       COORDINATOR_URL: http://coordinator:8080
       FFMPEG_PATH: ffmpeg
-      WORKER_NAME: worker-1
     depends_on:
       - coordinator
     restart: unless-stopped
