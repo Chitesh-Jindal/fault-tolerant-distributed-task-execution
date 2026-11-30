@@ -58,6 +58,7 @@ public class WorkerMain {
                 }
 
                 UUID taskId = UUID.fromString(task.get("taskId").asText());
+                System.out.println("Claimed task: " + taskId);
                 Path workerWorkspace = Files.createTempDirectory("worker-task-" + taskId + "-");
                 try {
                     Path input = workerWorkspace.resolve(task.path("inputFileName").asText("input-video"));

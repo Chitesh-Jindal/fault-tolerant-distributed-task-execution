@@ -50,7 +50,7 @@ jobs:
         run: docker compose config --quiet
       - name: Start and smoke-test the complete stack
         run: |
-          docker compose up -d --build
+          docker compose up -d --build --scale worker=2
           trap 'docker compose down -v' EXIT
 
           for attempt in $(seq 1 60); do
@@ -79,3 +79,4 @@ jobs:
           docker compose logs
           echo "Worker did not register with the coordinator."
           exit 1
+          bash scripts/fault-injection-smoke-test.sh

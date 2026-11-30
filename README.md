@@ -139,7 +139,7 @@ Task claiming uses a PostgreSQL transaction with row locks and `SKIP LOCKED`, pr
 
 ## Automated verification
 
-GitHub Actions starts PostgreSQL, applies the schema, runs the integration tests, and builds the Docker image. Tests cover database persistence, FFmpeg processing, worker registration and assignment, concurrent task claims, retry behavior, heartbeat recovery, stale-worker output rejection, and result API behavior.
+GitHub Actions starts PostgreSQL, applies the schema, runs the integration tests, builds the Docker image, and starts the complete Compose deployment. The deployment smoke test starts two workers, pauses the worker that claims a real FFmpeg job, waits for heartbeat-based recovery and reassignment, verifies the replacement worker completes the output, then resumes the original worker to exercise stale-worker protection. Tests also cover database persistence, worker registration and assignment, concurrent task claims, retry behavior, heartbeat recovery, stale-worker output rejection, and result API behavior.
 
 ## Fault-tolerance evaluation
 
@@ -148,3 +148,5 @@ The evaluation measures:
 2. Recovery time from failure detection to resumption/completion.
 3. Reprocessing/lost-work overhead while preserving completed work.
 4. Final-output correctness after failures, retries, and stale worker activity.
+
+The automated CI fault-injection scenario provides a repeatable recovery demonstration: it pauses the worker after task claim, allows the coordinator heartbeat timeout to expire, verifies another worker completes the task, and checks the resulting MP4. For a full evaluation report, repeat this scenario across multiple trials and record each recovery duration and task attempt count.
