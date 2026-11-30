@@ -152,17 +152,21 @@ The evaluation measures:
 The automated CI fault-injection scenario provides a repeatable recovery demonstration: it pauses the worker after task claim, allows the coordinator heartbeat timeout to expire, verifies another worker completes the task, and checks the resulting MP4. For a full evaluation report, repeat this scenario across multiple trials and record each recovery duration and task attempt count.
 
 
-### Recorded CI fault-injection result
+### Recorded CI fault-injection results
 
-The first full deployment fault-injection run completed successfully in GitHub Actions build #57:
+Two end-to-end worker-failure trials have passed in GitHub Actions:
 
-| Measurement | Observed result |
-|---|---:|
-| Worker failure recovery | PASS |
-| Failure pause to replacement completion | 39 seconds |
-| Task attempts | 2 (one retry after the failed worker) |
-| Final task status | COMPLETED |
-| Output file size | 295,892 bytes |
-| FFprobe video-stream validation | PASS |
+| CI run | Test input | Pause-to-replacement completion | Attempts | Output bytes | Result |
+|---|---|---:|---:|---:|---|
+| [#57](https://github.com/Chitesh-Jindal/fault-tolerant-distributed-task-execution/actions/runs/46485072761) | 20-second, 720p video | 39 seconds | 2 | 295,892 | PASS |
+| [#63](https://github.com/Chitesh-Jindal/fault-tolerant-distributed-task-execution/actions/runs/46487539341) | 60-second, 1080p video | 47 seconds | 2 | 1,334,529 | PASS |
 
-This is one automated trial, not a statistically meaningful benchmark. The 39-second figure measures from pausing the worker until the replacement worker completed the task; it includes the heartbeat timeout and recovery processing. Repeat the experiment several times and report the median and range for a stronger evaluation. The current design retries the whole media task and does not checkpoint partial FFmpeg progress.
+Both tasks reached `COMPLETED`, were processed by a replacement worker after the original worker was paused, and passed FFprobe video-stream validation. The observed result is 2 successful recoveries in 2 trials; this is useful functional evidence, but too small a sample for a statistically reliable recovery-success estimate or performance benchmark. The reported time is measured from pausing the worker until replacement completion, so it includes failure detection and reassignment.
+
+### Known limitations
+
+- Fault tolerance covers worker-process failures; the coordinator and PostgreSQL database are single instances and are not themselves replicated.
+- A retry restarts the whole video task. Partial FFmpeg progress is not checkpointed.
+- Worker endpoints are not authenticated, and the sample deployment is intended for local demonstration rather than production exposure.
+- The coordinator verifies that uploaded output exists and is non-empty. FFprobe validation is performed by the CI fault-injection test, not as a mandatory server-side validation for every submitted task.
+- Repeat the failure experiment more times before presenting statistical performance claims.
