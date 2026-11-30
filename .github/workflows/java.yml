@@ -7,8 +7,26 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: distributed_tasks
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d distributed_tasks"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/distributed_tasks
+      DB_USER: postgres
+      DB_PASSWORD: postgres
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -18,5 +36,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - name: Build project
+      - name: Create database schema
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -d distributed_tasks -f database/schema.sql
+      - name: Build and run tests
         run: mvn --batch-mode --no-transfer-progress clean verify
