@@ -11,7 +11,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 - Worker registration and heartbeat endpoints.
 - Scheduled heartbeat monitoring marks stale workers offline and requeues their unfinished tasks.
 - Workers pull queued tasks; task assignment is committed transactionally in PostgreSQL.
-- A standalone Java worker uses FFmpeg to transcode assigned videos and reports task success or failure.
+- A standalone Java worker downloads assigned input files over HTTP, uses FFmpeg to transcode videos locally, uploads `processed.mp4` to the coordinator, and reports task success or failure.
 - An FFmpeg integration test generates a short video and verifies the transcoded MP4 output.
 - Automated API-to-PostgreSQL integration tests in GitHub Actions.
 
@@ -86,6 +86,8 @@ A successful request returns HTTP `201 Created` with the task UUID, initial stat
 - `POST /api/workers/register` with JSON `{"workerId":"<uuid>","workerName":"worker-1"}` registers an idle worker.
 - `POST /api/workers/{workerId}/heartbeat` records that the worker is alive.
 - `POST /api/workers/{workerId}/tasks/next` lets an idle worker claim one queued task. It returns `204 No Content` when the queue is empty.
+- `GET /api/workers/{workerId}/tasks/{taskId}/input` streams the input to the worker only when that worker owns the running task.
+- `PUT /api/workers/{workerId}/tasks/{taskId}/output` streams the processed MP4 back to the coordinator, again checking task ownership.
 - `POST /api/workers/{workerId}/tasks/{taskId}/complete` marks the assigned running task completed and returns the worker to `IDLE`.
 - `POST /api/workers/{workerId}/tasks/{taskId}/fail` records processing failure and returns the worker to `IDLE`.
 
@@ -100,7 +102,7 @@ mvn -q dependency:copy-dependencies package
 java -cp "target/classes:target/dependency/*" com.faulttolerant.tasks.WorkerMain
 ```
 
-Set `COORDINATOR_URL` to point to the coordinator when it is not running on localhost. Optional environment variables are `WORKER_NAME` and `FFMPEG_PATH`. The worker registers, sends heartbeats, polls for tasks, writes `processed.mp4` in the task workspace, and reports completion or failure.
+Set `COORDINATOR_URL` to point to the coordinator when it is not running on localhost. Optional environment variables are `WORKER_NAME` and `FFMPEG_PATH`. The worker registers, sends heartbeats, polls for tasks, downloads input to its own temporary workspace, processes it, uploads `processed.mp4` to the coordinator's task workspace, and reports completion or failure. Worker and coordinator do not need to share a filesystem.
 
 ## Automated verification
 

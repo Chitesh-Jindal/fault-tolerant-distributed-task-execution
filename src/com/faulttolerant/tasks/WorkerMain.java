@@ -58,11 +58,14 @@ public class WorkerMain {
                 }
 
                 UUID taskId = UUID.fromString(task.get("taskId").asText());
+                Path workerWorkspace = Files.createTempDirectory("worker-task-" + taskId + "-");
                 try {
-                    Path output = new MediaProcessor(ffmpegPath).process(
-                            Path.of(task.get("inputPath").asText()),
-                            Path.of(task.get("outputDirectory").asText()));
-                    System.out.println("Media output: " + output);
+                    Path input = workerWorkspace.resolve(task.path("inputFileName").asText("input-video"));
+                    downloadInput(client, coordinatorUrl, workerId, taskId, input);
+                    Path outputDirectory = workerWorkspace.resolve("output");
+                    Path output = new MediaProcessor(ffmpegPath).process(input, outputDirectory);
+                    uploadOutput(client, coordinatorUrl, workerId, taskId, output);
+                    System.out.println("Media output uploaded for task: " + taskId);
                     post(client, coordinatorUrl + "/api/workers/" + workerId
                             + "/tasks/" + taskId + "/complete", "");
                     System.out.println("Completed task: " + taskId);
@@ -70,10 +73,43 @@ public class WorkerMain {
                     System.err.println("Task failed: " + taskId + " - " + exception.getMessage());
                     post(client, coordinatorUrl + "/api/workers/" + workerId
                             + "/tasks/" + taskId + "/fail", "");
+                } finally {
+                    try (var paths = Files.walk(workerWorkspace)) {
+                        for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                            Files.deleteIfExists(path);
+                        }
+                    }
                 }
             }
         } finally {
             heartbeat.shutdownNow();
+        }
+    }
+
+    private static void downloadInput(HttpClient client, String baseUrl, UUID workerId, UUID taskId, Path destination)
+            throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/workers/" + workerId + "/tasks/" + taskId + "/input"))
+                .timeout(Duration.ofMinutes(5))
+                .GET().build();
+        HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(destination));
+        if (response.statusCode() != 200) {
+            Files.deleteIfExists(destination);
+            throw new IOException("Input download failed with HTTP " + response.statusCode());
+        }
+    }
+
+    private static void uploadOutput(HttpClient client, String baseUrl, UUID workerId, UUID taskId, Path output)
+            throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/workers/" + workerId + "/tasks/" + taskId + "/output"))
+                .timeout(Duration.ofMinutes(5))
+                .header("Content-Type", "application/octet-stream")
+                .PUT(HttpRequest.BodyPublishers.ofFile(output))
+                .build();
+        HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+        if (response.statusCode() != 204) {
+            throw new IOException("Output upload failed with HTTP " + response.statusCode());
         }
     }
 

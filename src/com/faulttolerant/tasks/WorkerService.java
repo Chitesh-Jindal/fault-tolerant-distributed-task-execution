@@ -28,6 +28,10 @@ public class WorkerService {
         return workerRepository.claimNextTask(workerId);
     }
 
+    public WorkerRepository.TaskFiles getAssignedTaskFiles(UUID workerId, UUID taskId) throws SQLException {
+        return workerRepository.getAssignedTaskFiles(workerId, taskId);
+    }
+
     public void completeTask(UUID workerId, UUID taskId) throws SQLException {
         workerRepository.completeTask(workerId, taskId);
     }

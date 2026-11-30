@@ -120,6 +120,29 @@ public class WorkerRepository {
         }
     }
 
+    public TaskFiles getAssignedTaskFiles(UUID workerId, UUID taskId) throws SQLException {
+        String sql = """
+                SELECT input_path, output_directory
+                FROM task
+                WHERE task_id = ? AND assigned_worker_id = ? AND status = 'RUNNING'
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, taskId);
+            statement.setObject(2, workerId);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new IllegalArgumentException("Task is not assigned to this worker.");
+                }
+                return new TaskFiles(
+                        java.nio.file.Path.of(result.getString("input_path")),
+                        java.nio.file.Path.of(result.getString("output_directory")));
+            }
+        }
+    }
+
+    public record TaskFiles(java.nio.file.Path inputPath, java.nio.file.Path outputDirectory) {}
+
     public void completeTask(UUID workerId, UUID taskId) throws SQLException {
         try (Connection connection = DatabaseConnection.getConnection()) {
             connection.setAutoCommit(false);

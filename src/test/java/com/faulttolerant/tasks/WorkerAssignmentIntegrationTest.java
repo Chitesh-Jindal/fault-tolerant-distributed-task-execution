@@ -52,10 +52,32 @@ class WorkerAssignmentIntegrationTest {
         mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.taskId").value(taskId.toString()))
-                .andExpect(jsonPath("$.inputPath").value(org.hamcrest.Matchers.endsWith("worker-test.mp4")));
+                .andExpect(jsonPath("$.inputFileName").value("worker-test.mp4"));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/workers/{workerId}/tasks/{taskId}/input", workerId, taskId))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes("test media".getBytes()));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                        "/api/workers/{workerId}/tasks/{taskId}/output", workerId, taskId)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .content("processed video".getBytes()))
+                .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/api/workers/{workerId}/tasks/next", workerId))
                 .andExpect(status().isNoContent());
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT output_directory FROM task WHERE task_id = ?")) {
+            statement.setObject(1, taskId);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(true, java.nio.file.Files.exists(
+                        java.nio.file.Path.of(result.getString("output_directory")).resolve("processed.mp4")));
+            }
+        }
 
         mockMvc.perform(post("/api/workers/{workerId}/tasks/{taskId}/complete", workerId, taskId))
                 .andExpect(status().isNoContent());

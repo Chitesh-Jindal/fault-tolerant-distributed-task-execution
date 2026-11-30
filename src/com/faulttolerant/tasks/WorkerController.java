@@ -5,7 +5,15 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import java.util.UUID;
 
 @RestController
@@ -38,6 +46,46 @@ public class WorkerController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage());
         } catch (SQLException exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Heartbeat could not be recorded.");
+        }
+    }
+
+    @GetMapping("/{workerId}/tasks/{taskId}/input")
+    public ResponseEntity<Resource> downloadInput(
+            @PathVariable UUID workerId, @PathVariable UUID taskId) {
+        try {
+            Path input = workerService.getAssignedTaskFiles(workerId, taskId).inputPath();
+            if (!Files.isRegularFile(input) || !Files.isReadable(input)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Task input is unavailable.");
+            }
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .body(new FileSystemResource(input));
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, exception.getMessage());
+        } catch (SQLException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Task input could not be located.");
+        }
+    }
+
+    @PutMapping(value = "/{workerId}/tasks/{taskId}/output", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<Void> uploadOutput(
+            @PathVariable UUID workerId, @PathVariable UUID taskId, HttpServletRequest request) {
+        try {
+            Path outputDirectory = workerService.getAssignedTaskFiles(workerId, taskId).outputDirectory();
+            Files.createDirectories(outputDirectory);
+            Path output = outputDirectory.resolve("processed.mp4");
+            Files.copy(request.getInputStream(), output, StandardCopyOption.REPLACE_EXISTING);
+            if (!Files.isRegularFile(output) || Files.size(output) == 0) {
+                Files.deleteIfExists(output);
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded output is empty.");
+            }
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, exception.getMessage());
+        } catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Output upload failed.");
+        } catch (SQLException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Task output location is unavailable.");
         }
     }
 
@@ -75,7 +123,7 @@ public class WorkerController {
                 return ResponseEntity.noContent().build();
             }
             return ResponseEntity.ok(new AssignedTaskResponse(
-                    task.taskId(), task.inputPath(), task.outputDirectory()));
+                    task.taskId(), java.nio.file.Path.of(task.inputPath()).getFileName().toString()));
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage());
         } catch (SQLException exception) {
