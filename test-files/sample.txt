@@ -1,0 +1,2 @@
+Synthetic test input for the Fault-Tolerant Distributed Task Execution System.
+This file is used to verify task submission and workspace copying.
