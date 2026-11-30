@@ -1,0 +1,12 @@
+target/
+out/
+*.class
+output/
+data/
+logs/
+.idea/
+*.iml
+.DS_Store
+.env
+.env.*
+!.env.example
