@@ -71,7 +71,7 @@ jobs:
           for attempt in $(seq 1 30); do
             if docker compose logs worker 2>&1 | grep -q "Worker registered:"; then
               echo "Coordinator API is reachable and worker registered successfully."
-              exit 0
+              break
             fi
             sleep 2
           done
@@ -79,4 +79,5 @@ jobs:
           docker compose logs
           echo "Worker did not register with the coordinator."
           exit 1
+
           bash scripts/fault-injection-smoke-test.sh
