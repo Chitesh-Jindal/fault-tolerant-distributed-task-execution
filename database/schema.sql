@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS task (
+    task_id UUID PRIMARY KEY,
+    original_input_path TEXT NOT NULL,
+    input_path TEXT NOT NULL,
+    output_directory TEXT NOT NULL,
+    status VARCHAR(10) NOT NULL
+        CHECK (status IN ('ACCEPTED', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED')),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
