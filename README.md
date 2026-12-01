@@ -6,7 +6,7 @@ A Java project exploring how a coordinator distributes tasks to workers and reco
 
 - HTTP file submission through a Spring Boot coordinator API.
 - Task status lookup and completed MP4 result download endpoints.
-- Input validation, a 500 MB upload limit, and isolated task workspaces.
+- Input validation, an 800 MB upload limit, and isolated task workspaces.
 - Unique UUID task identifiers and task lifecycle status.
 - Durable task metadata stored in PostgreSQL using JDBC.
 - Worker registration and heartbeat endpoints.
@@ -66,7 +66,7 @@ curl -X POST http://localhost:8080/api/tasks \
   -F "file=@/absolute/path/to/video.mp4"
 ```
 
-Uploads up to 500 MB are accepted by default. The response contains the task UUID. Check progress and download the completed result:
+Uploads up to 800 MB are accepted by default. The response contains the task UUID. Check progress and download the completed result:
 
 ```bash
 curl http://localhost:8080/api/tasks/<TASK_ID>
