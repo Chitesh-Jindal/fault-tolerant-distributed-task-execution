@@ -7,9 +7,15 @@ import java.nio.file.Path;
 /** Converts an input video into an H.264/AAC MP4 using FFmpeg. */
 public class MediaProcessor {
     private final String ffmpegExecutable;
+    private final String encodingPreset;
 
     public MediaProcessor(String ffmpegExecutable) {
+        this(ffmpegExecutable, "veryfast");
+    }
+
+    public MediaProcessor(String ffmpegExecutable, String encodingPreset) {
         this.ffmpegExecutable = ffmpegExecutable;
+        this.encodingPreset = encodingPreset;
     }
 
     public Path process(Path inputPath, Path outputDirectory)
@@ -24,7 +30,7 @@ public class MediaProcessor {
         Path output = outputRoot.resolve("processed.mp4");
         Process process = new ProcessBuilder(
                 ffmpegExecutable, "-nostdin", "-y", "-i", input.toString(),
-                "-c:v", "libx264", "-preset", "veryfast",
+                "-c:v", "libx264", "-preset", encodingPreset,
                 "-c:a", "aac", "-movflags", "+faststart", output.toString()
         ).inheritIO().start();
 
